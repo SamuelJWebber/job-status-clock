@@ -1,0 +1,60 @@
+# A clock, and nothing else. It starts a private checker and holds none of its code or results.
+#
+# Why it is here: scheduled runs in a public repository cost no Actions minutes, so this clock keeps
+# running when a private-repository allowance has run out. Every step is silent on purpose: the log
+# of a public repository is public. The checker's code, its list and its page live in a private
+# repository, read and written with deploy keys held as secrets.
+name: check
+
+on:
+  schedule:
+    # Three slots an hour because GitHub starts scheduled runs late and skips some; the checker
+    # itself does nothing when it already ran in the last 50 minutes.
+    - cron: "7,27,47 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write   # one small commit a week here, so GitHub does not switch an idle schedule off
+
+concurrency:
+  group: check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run the private checker
+        env:
+          STATUS_KEY: ${{ secrets.STATUS_KEY }}
+          REPO_KEYS: ${{ secrets.REPO_KEYS }}
+          ALERT_TOPIC_URL: ${{ secrets.ALERT_TOPIC_URL }}
+          CHECKIN_TOPIC_URL: ${{ secrets.CHECKIN_TOPIC_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/k"
+          printf '%s\n' "$STATUS_KEY" > "$RUNNER_TEMP/k/status"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/k/status -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          if ! git clone -q git@github.com:SamuelJWebber/job-status.git "$RUNNER_TEMP/js" >/dev/null 2>&1; then
+            echo "the private repository could not be read"; exit 1
+          fi
+          cd "$RUNNER_TEMP/js"
+          flag=""; if [ "$EVENT" = "schedule" ]; then flag="--if-due"; fi
+          python3 check.py --push $flag >/dev/null 2>&1
+          code=$?
+          rm -rf "$RUNNER_TEMP/k"
+          echo "checker exit $code"
+          exit $code
+      - name: Keep this schedule alive
+        run: |
+          date -u +%G-W%V > week.txt
+          git diff --quiet && exit 0
+          git config user.name "job-status clock"
+          git config user.email "job-status-clock@users.noreply.github.com"
+          git add week.txt
+          git commit -q -m "week $(cat week.txt)"
+          git push -q
