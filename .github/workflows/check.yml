@@ -32,7 +32,8 @@ jobs:
           REPO_KEYS: ${{ secrets.REPO_KEYS }}
           ALERT_TOPIC_URL: ${{ secrets.ALERT_TOPIC_URL }}
           CHECKIN_TOPIC_URL: ${{ secrets.CHECKIN_TOPIC_URL }}
-          DEADMAN_URL: ${{ secrets.DEADMAN_URL }}   # optional: the checker pings it after a complete check; empty does nothing
+          # Optional. The checker pings this address after a complete check; unset, nothing is pinged.
+          DEADMAN_URL: ${{ secrets.DEADMAN_URL }}
           GITHUB_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
         run: |
